@@ -1,0 +1,143 @@
+---
+title: "GK Survival Analytics"
+author: "GK Maina"
+date: '2026-02-17'
+output:
+  word_document: default
+  html_document: default
+---
+
+
+```{r setup, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(survival)
+library(survminer)
+
+data(lung)
+```
+
+# Data Preparation
+
+```{r}
+lung_clean <- na.omit(lung)
+
+lung_clean$status <- ifelse(lung_clean$status == 2, 1, 0)
+
+lung_clean$sex <- factor(lung_clean$sex,
+                         levels = c(1,2),
+                         labels = c("Male","Female"))
+
+summary(lung_clean)
+
+cat("\nInterpretation:\n")
+cat("The dataset was cleaned by removing missing values.\n")
+cat("Status was recoded so that 1 represents death (event) and 0 represents censoring.\n")
+cat("Sex was converted to a categorical variable for group comparison.\n")
+```
+
+# Kaplan–Meier Survival Estimate (Overall)
+
+```{r}
+km_fit <- survfit(Surv(time, status) ~ 1, data = lung_clean)
+
+summary(km_fit)
+
+ggsurvplot(
+  km_fit,
+  data = lung_clean,
+  conf.int = TRUE,
+  risk.table = TRUE,
+  xlab = "Time (days)",
+  ylab = "Survival Probability",
+  title = "Kaplan-Meier Survival Curve",
+  ggtheme = theme_minimal()
+)
+
+median_surv <- summary(km_fit)$table["median"]
+
+cat("\nInterpretation:\n")
+cat("The Kaplan-Meier curve shows a decreasing survival probability over time.\n")
+cat("The estimated median survival time is", median_surv, "days.\n")
+cat("This represents the time at which 50% of patients are expected to have experienced the event.\n")
+```
+
+# Kaplan–Meier Survival by Sex
+
+```{r}
+km_sex <- survfit(Surv(time, status) ~ sex, data = lung_clean)
+
+ggsurvplot(
+  km_sex,
+  data = lung_clean,
+  pval = TRUE,
+  conf.int = TRUE,
+  risk.table = TRUE,
+  legend.labs = c("Male","Female"),
+  xlab = "Time (days)",
+  ylab = "Survival Probability",
+  title = "Kaplan-Meier Curve by Sex",
+  ggtheme = theme_minimal()
+)
+
+logrank <- survdiff(Surv(time, status) ~ sex, data = lung_clean)
+p_value <- 1 - pchisq(logrank$chisq, df = 1)
+
+cat("\nInterpretation:\n")
+cat("The log-rank test p-value is", round(p_value,4), ".\n")
+
+if(p_value < 0.05){
+  cat("There is a statistically significant difference in survival between males and females.\n")
+} else {
+  cat("There is no statistically significant difference in survival between males and females.\n")
+}
+```
+
+# Cox Proportional Hazards Model
+
+```{r}
+cox_model <- coxph(Surv(time, status) ~ age + sex + ph.ecog,
+                   data = lung_clean)
+
+summary(cox_model)
+
+hr <- exp(coef(cox_model))
+ci <- exp(confint(cox_model))
+
+cat("\nInterpretation:\n")
+for(i in 1:length(hr)){
+  cat(names(hr)[i], 
+      ": Hazard Ratio =", round(hr[i],3),
+      " (95% CI:", round(ci[i,1],3), "-", round(ci[i,2],3), ")\n")
+}
+
+cat("\nHazard Ratio > 1 indicates increased risk.\n")
+cat("Hazard Ratio < 1 indicates reduced risk.\n")
+```
+
+# Proportional Hazards Assumption
+
+```{r}
+cox_zph <- cox.zph(cox_model)
+cox_zph
+plot(cox_zph)
+
+cat("\nInterpretation:\n")
+if(all(cox_zph$table[,3] > 0.05)){
+  cat("The proportional hazards assumption holds (p > 0.05).\n")
+} else {
+  cat("There may be violation of proportional hazards assumption.\n")
+}
+```
+
+# Adjusted Survival Curves
+
+```{r}
+ggadjustedcurves(cox_model,
+                 variable = "sex",
+                 data = lung_clean)
+
+cat("\nInterpretation:\n")
+cat("The adjusted survival curves show predicted survival differences between males and females\n")
+cat("after controlling for age and performance status.\n")
+```
